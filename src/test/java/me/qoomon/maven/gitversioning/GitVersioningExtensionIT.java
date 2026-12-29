@@ -838,6 +838,84 @@ class GitVersioningExtensionIT {
         }
     }
 
+    @Test
+    void commitVersioning_forcedParentMetBeforeItsOwnModules() throws Exception {
+        // Given: module a's parent is b, in a forced group. b has a module mid, outside the forced group, whose module
+        // is lib. If the walk meets a before b and so never walks b's modules, mid is not a related project and lib's
+        // parent version is left as it was, which nothing in the build produces.
+        Git.init().setInitialBranch("master").setDirectory(projectDir.toFile()).call();
+
+        pomModel.setPackaging("pom");
+        pomModel.addModule("a");
+        pomModel.addModule("b");
+        writeModel(projectDir.resolve("pom.xml").toFile(), pomModel);
+        writeExtensionsFile(projectDir);
+        Configuration config = new Configuration();
+        config.forceGroupIds = pomModel.getGroupId();
+        writeExtensionConfigFile(projectDir, config);
+
+        Path bProjectDir = Files.createDirectories(projectDir.resolve("b"));
+        writeModel(bProjectDir.resolve("pom.xml").toFile(), new Model() {{
+            setModelVersion(pomModel.getModelVersion());
+            setParent(new Parent() {{
+                setGroupId(pomModel.getGroupId());
+                setArtifactId(pomModel.getArtifactId());
+                setVersion(pomModel.getVersion());
+            }});
+            setArtifactId("b");
+            setPackaging("pom");
+            addModule("mid");
+        }});
+
+        Path aProjectDir = Files.createDirectories(projectDir.resolve("a"));
+        writeModel(aProjectDir.resolve("pom.xml").toFile(), new Model() {{
+            setModelVersion(pomModel.getModelVersion());
+            setParent(new Parent() {{
+                setGroupId(pomModel.getGroupId());
+                setArtifactId("b");
+                setVersion(pomModel.getVersion());
+                setRelativePath("../b/pom.xml");
+            }});
+            setArtifactId("a");
+        }});
+
+        Path midProjectDir = Files.createDirectories(bProjectDir.resolve("mid"));
+        writeModel(midProjectDir.resolve("pom.xml").toFile(), new Model() {{
+            setModelVersion(pomModel.getModelVersion());
+            setParent(new Parent() {{
+                setGroupId(pomModel.getGroupId());
+                setArtifactId("b");
+                setVersion(pomModel.getVersion());
+            }});
+            setGroupId("other");
+            setArtifactId("mid");
+            setVersion(pomModel.getVersion());
+            setPackaging("pom");
+            addModule("lib");
+        }});
+
+        Path libProjectDir = Files.createDirectories(midProjectDir.resolve("lib"));
+        writeModel(libProjectDir.resolve("pom.xml").toFile(), new Model() {{
+            setModelVersion(pomModel.getModelVersion());
+            setParent(new Parent() {{
+                setGroupId("other");
+                setArtifactId("mid");
+                setVersion(pomModel.getVersion());
+            }});
+            setArtifactId("lib");
+        }});
+
+        // When
+        Verifier verifier = new Verifier(projectDir.toFile().getAbsolutePath());
+        verifier.executeGoal("verify");
+
+        // Then
+        String log = getLog(verifier);
+        assertThat(log).doesNotContain("[ERROR]", "[FATAL]");
+        Model libGitVersionedPomModel = readModel(libProjectDir.resolve(GIT_VERSIONING_POM_NAME).toFile());
+        assertThat(libGitVersionedPomModel.getParent().getVersion()).isEqualTo("master-SNAPSHOT");
+    }
+
     private String getLog(Verifier verifier) throws IOException {
         return new String(Files.readAllBytes(Paths.get(verifier.getBasedir(), verifier.getLogFileName())));
     }

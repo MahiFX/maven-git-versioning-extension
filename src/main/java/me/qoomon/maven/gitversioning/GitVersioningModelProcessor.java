@@ -748,13 +748,16 @@ public class GitVersioningModelProcessor extends DefaultModelProcessor {
 
     private Set<GAV> determineRelatedProjects(Model projectModel) throws IOException {
         HashSet<GAV> relatedProjects = new HashSet<>();
-        determineRelatedProjects(projectModel, relatedProjects);
+        determineRelatedProjects(projectModel, relatedProjects, new HashSet<>());
         return relatedProjects;
     }
 
-    private void determineRelatedProjects(Model projectModel, Set<GAV> relatedProjects) throws IOException {
+    // visited is kept apart from relatedProjects: a forced parent is added to relatedProjects before the walk reaches
+    // it, and if that also counted as visited, the parent's own modules would never be walked. Which one the walk
+    // met first followed the hash order of the module paths, so the versions depended on the checkout directory.
+    private void determineRelatedProjects(Model projectModel, Set<GAV> relatedProjects, Set<GAV> visited) throws IOException {
         GAV projectGAV = GAV.of(projectModel);
-        if (relatedProjects.contains(projectGAV)) {
+        if (!visited.add(projectGAV)) {
             return;
         }
 
@@ -764,7 +767,7 @@ public class GitVersioningModelProcessor extends DefaultModelProcessor {
         // check for related parent project by parent tag
         if (projectModel.getParent() != null) {
             GAV parentGAV = GAV.of(projectModel.getParent());
-            if(forceGroupIds.contains(parentGAV.getGroupId())){
+            if (forceGroupIds.contains(parentGAV.getGroupId())) {
                 relatedProjects.add(parentGAV);
             }
             File parentProjectPomFile = getParentProjectPomFile(projectModel);
@@ -772,7 +775,7 @@ public class GitVersioningModelProcessor extends DefaultModelProcessor {
                 Model parentProjectModel = readModel(parentProjectPomFile);
                 GAV parentProjectGAV = GAV.of(parentProjectModel);
                 if (parentProjectGAV.equals(parentGAV)) {
-                    determineRelatedProjects(parentProjectModel, relatedProjects);
+                    determineRelatedProjects(parentProjectModel, relatedProjects, visited);
                 }
             }
         }
@@ -780,13 +783,13 @@ public class GitVersioningModelProcessor extends DefaultModelProcessor {
         // check for related parent project within parent directory
         Model parentProjectModel = searchParentProjectInParentDirectory(projectModel);
         if (parentProjectModel != null) {
-            determineRelatedProjects(parentProjectModel, relatedProjects);
+            determineRelatedProjects(parentProjectModel, relatedProjects, visited);
         }
 
         //  process modules
         for (File modulePomFile : getProjectModules(projectModel)) {
             Model moduleProjectModel = readModel(modulePomFile);
-            determineRelatedProjects(moduleProjectModel, relatedProjects);
+            determineRelatedProjects(moduleProjectModel, relatedProjects, visited);
         }
     }
 
@@ -835,7 +838,7 @@ public class GitVersioningModelProcessor extends DefaultModelProcessor {
         return null;
     }
 
-    private static Set<File> getProjectModules(Model projectModel) {
+    private static SortedSet<File> getProjectModules(Model projectModel) {
         final Set<File> modules = new HashSet<>();
 
         // modules section
@@ -852,7 +855,8 @@ public class GitVersioningModelProcessor extends DefaultModelProcessor {
             }
         }
 
-        return modules.stream().filter(File::exists).collect(toSet());
+        // Sorted, so the walk order does not depend on the hash of the checkout path.
+        return modules.stream().filter(File::exists).collect(toCollection(TreeSet::new));
     }
 
 
