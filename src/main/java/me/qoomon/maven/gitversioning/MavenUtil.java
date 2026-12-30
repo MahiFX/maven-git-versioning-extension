@@ -13,6 +13,9 @@ import org.codehaus.plexus.util.xml.pull.XmlPullParserException;
 
 import java.io.*;
 import java.nio.file.Files;
+import java.util.Arrays;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.Path;
 
 /**
  * Created by qoomon on 18/11/2016.
@@ -65,7 +68,26 @@ final class MavenUtil {
     }
 
     public static void writeXml(final File file, final Document gitVersionedPom) throws IOException {
-        Files.write(file.toPath(), gitVersionedPom.toXML().getBytes());
+        writeAtomically(file, gitVersionedPom.toXML().getBytes());
+    }
+
+    /**
+     * Replaces {@code file} with {@code content} so that concurrent Maven processes in the same directory never
+     * see a half-written file: the content goes to a temporary file beside it, which is then moved over it in one
+     * step. A file that already holds the content is left alone.
+     */
+    public static void writeAtomically(final File file, final byte[] content) throws IOException {
+        Path target = file.toPath();
+        if (Files.exists(target) && Arrays.equals(Files.readAllBytes(target), content)) {
+            return;
+        }
+        Path tmp = Files.createTempFile(target.toAbsolutePath().getParent(), "." + file.getName() + ".", ".tmp");
+        try {
+            Files.write(tmp, content);
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
     }
 
     public static Document readXml(File file) throws IOException {

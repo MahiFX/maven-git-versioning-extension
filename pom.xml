@@ -7,7 +7,7 @@
 
     <groupId>me.qoomon</groupId>
     <artifactId>maven-git-versioning-extension</artifactId>
-    <version>6.4.12-mahi</version>
+    <version>6.4.13-mahi</version>
     <packaging>maven-plugin</packaging>
 
     <name>Maven Git Versioning Extension</name>

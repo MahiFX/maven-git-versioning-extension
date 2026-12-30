@@ -25,7 +25,6 @@ import javax.inject.Named;
 import javax.inject.Singleton;
 import java.io.*;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -260,10 +259,8 @@ public class GitVersioningModelProcessor extends DefaultModelProcessor {
         File gitVersionedPomFile = writePomFile(projectModel);
         if (updatePomOption) {
             logger.debug("updating original POM file");
-            Files.copy(
-                    gitVersionedPomFile.toPath(),
-                    projectModel.getPomFile().toPath(),
-                    StandardCopyOption.REPLACE_EXISTING);
+            // atomic, and skipped when unchanged: parallel Maven runs in one checkout all update the same poms
+            MavenUtil.writeAtomically(projectModel.getPomFile(), Files.readAllBytes(gitVersionedPomFile.toPath()));
         }
 
         // git versioned pom can't be set as model pom right away, file
